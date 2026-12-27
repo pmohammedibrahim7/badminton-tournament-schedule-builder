@@ -1,0 +1,6 @@
+{
+  "name": "CourtGrid Badminton Scheduler",
+  "description": "Full-stack badminton doubles tournament scheduler with captain and partner pairing, round-robin match generator, editable results, live points table, and an interactive 3D green court mat scene.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Outfit", system-ui, sans-serif;
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --court-deep: #071e16;
+  --court-surface: rgba(9, 32, 23, 0.96);
+  --court-elevated: rgba(15, 48, 35, 0.97);
+  --court-border: rgba(235, 245, 238, 0.16);
+  --court-border-strong: rgba(235, 245, 238, 0.30);
+  --chalk: #f3f7f4;
+  --chalk-muted: rgba(235, 245, 238, 0.72);
+  --shuttle-amber: #e6ad3a;
+  --mat-emerald: #177b4f;
+  --mat-emerald-hover: #1d945f;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--court-deep);
+  color: var(--chalk);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Subtle custom scrollbars matching the emerald court mat */
+.court-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.court-scroll::-webkit-scrollbar-track {
+  background: rgba(7, 30, 22, 0.5);
+  border-radius: 999px;
+}
+
+.court-scroll::-webkit-scrollbar-thumb {
+  background: rgba(235, 245, 238, 0.22);
+  border-radius: 999px;
+}
+
+.court-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(235, 245, 238, 0.36);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
