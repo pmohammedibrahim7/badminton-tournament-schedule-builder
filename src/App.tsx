@@ -32,6 +32,17 @@ export default function App() {
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('broadcast');
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [celebrateCounter, setCelebrateCounter] = useState(0);
+  const tournamentRef = useRef<TournamentState>(tournament);
+  const persistSeqRef = useRef(0);
+  const workspaceScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    workspaceScrollRef.current?.scrollTo({ top: 0 });
+  }, [activeTab]);
+
+  useEffect(() => {
+    tournamentRef.current = tournament;
+  }, [tournament]);
 
   // Load persisted tournament state from Express backend
   useEffect(() => {
@@ -78,26 +89,40 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const persistState = useCallback(async (nextState: TournamentState) => {
-    setSaving(true);
-    setErrorBanner(null);
-    try {
-      const res = await fetch('/api/tournament', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(nextState),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        throw new Error(body?.error || 'Could not save tournament state.');
+  const persistState = useCallback(
+    async (nextState: TournamentState, options?: { silent?: boolean }) => {
+      const seq = ++persistSeqRef.current;
+      const silent = Boolean(options?.silent);
+      if (!silent) {
+        setSaving(true);
       }
-      setTournament(body as TournamentState);
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Save failed.');
-    } finally {
-      setSaving(false);
-    }
-  }, []);
+      setErrorBanner(null);
+      try {
+        const res = await fetch('/api/tournament', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(nextState),
+        });
+        const body = await res.json();
+        if (!res.ok) {
+          throw new Error(body?.error || 'Could not save tournament state.');
+        }
+        // Only apply server snapshot if no newer mutation started while in flight
+        if (seq === persistSeqRef.current && !silent) {
+          setTournament(body as TournamentState);
+        }
+      } catch (err) {
+        if (seq === persistSeqRef.current) {
+          setErrorBanner(err instanceof Error ? err.message : 'Save failed.');
+        }
+      } finally {
+        if (!silent && seq === persistSeqRef.current) {
+          setSaving(false);
+        }
+      }
+    },
+    [],
+  );
 
   const handleAddCaptain = (name: string) => {
     const next: TournamentState = {
@@ -128,24 +153,30 @@ export default function App() {
     void persistState(next);
   };
 
-  const handleUpdatePartnerDraft = (index: number, value: string) => {
-    const nextDrafts = [...tournament.partnerDrafts];
-    nextDrafts[index] = value;
-    const next: TournamentState = {
-      ...tournament,
-      partnerDrafts: nextDrafts,
-    };
-    setTournament(next);
-    void persistState(next);
-  };
-
-  const handleShufflePartners = () => {
-    try {
-      const teams = shufflePartners(tournament.captains, tournament.partnerDrafts);
+  const handleUpdatePartnerDrafts = useCallback(
+    (drafts: string[]) => {
+      const current = tournamentRef.current;
       const next: TournamentState = {
-        ...tournament,
+        ...current,
+        partnerDrafts: drafts,
+      };
+      tournamentRef.current = next;
+      setTournament(next);
+      void persistState(next, { silent: true });
+    },
+    [persistState],
+  );
+
+  const handleShufflePartners = (partnerDrafts: string[]) => {
+    try {
+      const current = tournamentRef.current;
+      const teams = shufflePartners(current.captains, partnerDrafts);
+      const next: TournamentState = {
+        ...current,
+        partnerDrafts,
         teams,
       };
+      tournamentRef.current = next;
       setTournament(next);
       setCelebrateCounter((c) => c + 1);
       void persistState(next);
@@ -313,7 +344,10 @@ export default function App() {
       {/* Main tournament workspace card floating over the green 3D court mat */}
       {panelVisible && (
         <main className="pointer-events-none fixed inset-x-0 top-16 bottom-20 z-10 flex items-start justify-center px-3 py-5 sm:px-6 sm:py-6">
-          <div className="court-scroll pointer-events-auto max-h-full w-full max-w-5xl overflow-y-auto rounded-xl border border-[var(--court-border)] bg-[var(--court-surface)] p-5 shadow-2xl sm:p-7">
+          <div
+            ref={workspaceScrollRef}
+            className="court-scroll pointer-events-auto max-h-full w-full max-w-5xl overflow-y-auto rounded-xl border border-[var(--court-border)] bg-[var(--court-surface)] p-5 shadow-2xl sm:p-7"
+          >
             {errorBanner && (
               <div
                 role="alert"
@@ -334,7 +368,7 @@ export default function App() {
                 onAddCaptain={handleAddCaptain}
                 onRemoveCaptain={handleRemoveCaptain}
                 onFinalizeCaptains={handleFinalizeCaptains}
-                onUpdatePartnerDraft={handleUpdatePartnerDraft}
+                onUpdatePartnerDrafts={handleUpdatePartnerDrafts}
                 onShufflePartners={handleShufflePartners}
                 onMoveTeam={handleMoveTeam}
                 onMatchesPerPairChange={handleMatchesPerPairChange}

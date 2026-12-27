@@ -27,6 +27,12 @@ export function ScheduleView({
     return map;
   }, [tournament.teams]);
 
+  const teamNumberMap = useMemo(() => {
+    const map = new Map<string, number>();
+    tournament.teams.forEach((team, idx) => map.set(team.id, idx + 1));
+    return map;
+  }, [tournament.teams]);
+
   const counts = useMemo(() => {
     let saved = 0;
     let edited = 0;
@@ -203,6 +209,9 @@ export function ScheduleView({
                           : 'font-medium text-[var(--chalk)]'
                       }
                     >
+                      <span className="mr-1.5 font-mono text-[11px] font-normal tabular-nums text-[var(--chalk-muted)]">
+                        T{teamNumberMap.get(teamA.id) ?? '?'}
+                      </span>
                       {labelA}
                     </span>
                     <span className="text-xs text-[var(--chalk-muted)]">vs</span>
@@ -213,6 +222,9 @@ export function ScheduleView({
                           : 'font-medium text-[var(--chalk)]'
                       }
                     >
+                      <span className="mr-1.5 font-mono text-[11px] font-normal tabular-nums text-[var(--chalk-muted)]">
+                        T{teamNumberMap.get(teamB.id) ?? '?'}
+                      </span>
                       {labelB}
                     </span>
                   </div>

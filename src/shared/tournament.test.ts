@@ -81,6 +81,47 @@ test('5 teams with 2 matches per pair generates exactly 20 balanced matches', ()
   for (const count of pairCounts.values()) {
     assert.equal(count, 2);
   }
+
+  // Opening round starts in sequential team order: T1 vs T2, T3 vs T4
+  assert.deepEqual(
+    [matches[0].teamAId, matches[0].teamBId],
+    ['team-1', 'team-2'],
+  );
+  assert.deepEqual(
+    [matches[1].teamAId, matches[1].teamBId],
+    ['team-3', 'team-4'],
+  );
+
+  // No team plays twice in the same round
+  const byRound = new Map<number, Set<string>>();
+  for (const m of matches) {
+    const seen = byRound.get(m.round) ?? new Set<string>();
+    assert.equal(seen.has(m.teamAId), false);
+    assert.equal(seen.has(m.teamBId), false);
+    seen.add(m.teamAId);
+    seen.add(m.teamBId);
+    byRound.set(m.round, seen);
+  }
+});
+
+test('4 and 6 team schedules open with T1 vs T2, T3 vs T4, T5 vs T6', () => {
+  const makeTeams = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      id: `team-${i + 1}`,
+      captain: `C${i + 1}`,
+      partner: `P${i + 1}`,
+    }));
+
+  const fourTeamMatches = generateRoundRobinSchedule(makeTeams(4), 1);
+  assert.equal(fourTeamMatches.length, 6);
+  assert.deepEqual([fourTeamMatches[0].teamAId, fourTeamMatches[0].teamBId], ['team-1', 'team-2']);
+  assert.deepEqual([fourTeamMatches[1].teamAId, fourTeamMatches[1].teamBId], ['team-3', 'team-4']);
+
+  const sixTeamMatches = generateRoundRobinSchedule(makeTeams(6), 1);
+  assert.equal(sixTeamMatches.length, 15);
+  assert.deepEqual([sixTeamMatches[0].teamAId, sixTeamMatches[0].teamBId], ['team-1', 'team-2']);
+  assert.deepEqual([sixTeamMatches[1].teamAId, sixTeamMatches[1].teamBId], ['team-3', 'team-4']);
+  assert.deepEqual([sixTeamMatches[2].teamAId, sixTeamMatches[2].teamBId], ['team-5', 'team-6']);
 });
 
 test('saving and editing match results toggles edited flag and updates points table', () => {

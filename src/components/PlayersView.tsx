@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -27,8 +27,8 @@ interface PlayersViewProps {
   onAddCaptain: (name: string) => void;
   onRemoveCaptain: (index: number) => void;
   onFinalizeCaptains: () => void;
-  onUpdatePartnerDraft: (index: number, value: string) => void;
-  onShufflePartners: () => void;
+  onUpdatePartnerDrafts: (drafts: string[]) => void;
+  onShufflePartners: (partnerDrafts: string[]) => void;
   onMoveTeam: (index: number, direction: 'up' | 'down') => void;
   onMatchesPerPairChange: (count: number) => void;
   onGenerateSchedule: () => void;
@@ -41,7 +41,7 @@ export function PlayersView({
   onAddCaptain,
   onRemoveCaptain,
   onFinalizeCaptains,
-  onUpdatePartnerDraft,
+  onUpdatePartnerDrafts,
   onShufflePartners,
   onMoveTeam,
   onMatchesPerPairChange,
@@ -51,6 +51,81 @@ export function PlayersView({
   const [captainInput, setCaptainInput] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const [localPartnerDrafts, setLocalPartnerDrafts] = useState<string[]>(
+    tournament.partnerDrafts,
+  );
+  const draftDirtyRef = useRef(false);
+  const saveTimerRef = useRef<number | null>(null);
+  const latestDraftsRef = useRef<string[]>(tournament.partnerDrafts);
+  const onUpdatePartnerDraftsRef = useRef(onUpdatePartnerDrafts);
+
+  useEffect(() => {
+    onUpdatePartnerDraftsRef.current = onUpdatePartnerDrafts;
+  }, [onUpdatePartnerDrafts]);
+
+  const flushDrafts = () => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (draftDirtyRef.current) {
+      draftDirtyRef.current = false;
+      onUpdatePartnerDraftsRef.current(latestDraftsRef.current);
+    }
+  };
+
+  // Sync local partner inputs only when not actively editing (initial load, finalize, reset)
+  useEffect(() => {
+    if (!tournament.captainsFinalized) {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      draftDirtyRef.current = false;
+      latestDraftsRef.current = [];
+      setLocalPartnerDrafts([]);
+      return;
+    }
+
+    if (!draftDirtyRef.current || tournament.partnerDrafts.length !== latestDraftsRef.current.length) {
+      latestDraftsRef.current = tournament.partnerDrafts;
+      setLocalPartnerDrafts(tournament.partnerDrafts);
+    }
+  }, [tournament.captainsFinalized, tournament.partnerDrafts]);
+
+  // Flush any pending keystrokes if user switches tabs or unmounts PlayersView
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (draftDirtyRef.current) {
+        draftDirtyRef.current = false;
+        onUpdatePartnerDraftsRef.current(latestDraftsRef.current);
+      }
+    };
+  }, []);
+
+  const handlePartnerChange = (index: number, value: string) => {
+    const nextDrafts = [...latestDraftsRef.current];
+    nextDrafts[index] = value;
+    latestDraftsRef.current = nextDrafts;
+    draftDirtyRef.current = true;
+    setLocalPartnerDrafts(nextDrafts);
+    if (formError) setFormError(null);
+
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      if (draftDirtyRef.current) {
+        draftDirtyRef.current = false;
+        onUpdatePartnerDraftsRef.current(latestDraftsRef.current);
+      }
+    }, 350);
+  };
 
   const locked = tournament.scheduleGenerated;
   const captainsLocked = tournament.captainsFinalized || locked;
@@ -58,8 +133,8 @@ export function PlayersView({
 
   const allPartnersFilled =
     tournament.captainsFinalized &&
-    tournament.partnerDrafts.length === tournament.captains.length &&
-    tournament.partnerDrafts.every((p) => sanitizeName(p).length > 0);
+    localPartnerDrafts.length === tournament.captains.length &&
+    localPartnerDrafts.every((p) => sanitizeName(p).length > 0);
 
   const totalMatchesPreview = calculateTotalMatches(
     tournament.teams.length,
@@ -89,8 +164,13 @@ export function PlayersView({
       setFormError('Fill in all partner names before shuffling.');
       return;
     }
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    draftDirtyRef.current = false;
     setFormError(null);
-    onShufflePartners();
+    onShufflePartners(latestDraftsRef.current);
   };
 
   const handleGenerateClick = () => {
@@ -290,7 +370,7 @@ export function PlayersView({
           ) : (
             <>
               <div className="space-y-2.5">
-                {tournament.partnerDrafts.map((value, idx) => (
+                {localPartnerDrafts.map((value, idx) => (
                   <div key={`partner-slot-${idx}`} className="flex items-center gap-3">
                     <label
                       htmlFor={`partner-input-${idx}`}
@@ -302,10 +382,8 @@ export function PlayersView({
                       id={`partner-input-${idx}`}
                       type="text"
                       value={value}
-                      onChange={(e) => {
-                        onUpdatePartnerDraft(idx, e.target.value);
-                        if (formError) setFormError(null);
-                      }}
+                      onChange={(e) => handlePartnerChange(idx, e.target.value)}
+                      onBlur={flushDrafts}
                       maxLength={MAX_NAME_LENGTH}
                       disabled={locked}
                       placeholder={`Partner name ${idx + 1}`}

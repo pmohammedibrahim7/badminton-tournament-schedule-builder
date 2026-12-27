@@ -130,25 +130,45 @@ export function generateRoundRobinSchedule(teams: Team[], matchesPerPair: number
     throw new Error(`Matches per team pair must be between 1 and ${MAX_MATCHES_PER_PAIR}.`);
   }
 
-  // Standard circle-method round-robin pairing for even spacing of rest turns
-  const rotation: Array<Team | null> = [...teams];
-  if (rotation.length % 2 === 1) {
-    rotation.push(null); // bye slot for odd team counts
+  // Seed circle-method rotation so Round 1 starts in strict sequential order:
+  // Match 1: T1 vs T2, Match 2: T3 vs T4, Match 3: T5 vs T6, ...
+  // Odd team counts place a bye slot against the last team so T1 vs T2, T3 vs T4 play first.
+  const padded: Array<Team | null> = [...teams];
+  if (padded.length % 2 === 1) {
+    padded.push(null); // bye slot for odd team counts
   }
 
-  const slots = rotation.length;
+  const teamOrder = new Map<string, number>();
+  teams.forEach((team, idx) => teamOrder.set(team.id, idx));
+
+  const slots = padded.length;
+  const half = slots / 2;
+  const rotation: Array<Team | null> = new Array(slots).fill(null);
+  for (let i = 0; i < half; i += 1) {
+    rotation[i] = padded[i * 2];
+    rotation[slots - 1 - i] = padded[i * 2 + 1];
+  }
+
   const roundsPerLeg = slots - 1;
   const baseRounds: Array<Array<[Team, Team]>> = [];
 
   for (let r = 0; r < roundsPerLeg; r += 1) {
     const pairings: Array<[Team, Team]> = [];
-    for (let i = 0; i < slots / 2; i += 1) {
-      const home = rotation[i];
-      const away = rotation[slots - 1 - i];
-      if (home && away) {
-        pairings.push([home, away]);
+    for (let i = 0; i < half; i += 1) {
+      const a = rotation[i];
+      const b = rotation[slots - 1 - i];
+      if (a && b) {
+        const orderA = teamOrder.get(a.id) ?? 0;
+        const orderB = teamOrder.get(b.id) ?? 0;
+        pairings.push(orderA <= orderB ? [a, b] : [b, a]);
       }
     }
+    pairings.sort((left, right) => {
+      const la = teamOrder.get(left[0].id) ?? 0;
+      const ra = teamOrder.get(right[0].id) ?? 0;
+      if (la !== ra) return la - ra;
+      return (teamOrder.get(left[1].id) ?? 0) - (teamOrder.get(right[1].id) ?? 0);
+    });
     baseRounds.push(pairings);
 
     // Rotate everything except index 0
