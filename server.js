@@ -452,20 +452,14 @@ function createFileStore() {
     }
   };
 }
-function createTournamentStore() {
-  const databaseUrl = (process.env.DATABASE_URL || "").trim();
-  if (databaseUrl) {
-    return createPostgresStore(databaseUrl);
-  }
-  return createFileStore();
-}
 
 // server.ts
 dotenv.config();
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path2.dirname(__filename);
-var PORT = Number(process.env.PORT) || 3e3;
 var IS_PRODUCTION = process.env.NODE_ENV === "production";
+var envPort = Number(process.env.PORT);
+var PORT = IS_PRODUCTION && envPort && (process.env.RENDER || envPort !== 8080) ? envPort : 3e3;
 function handleRouteError(res, err, fallbackMessage) {
   if (err instanceof StoreError) {
     res.status(err.status).json({ error: err.message });
@@ -475,16 +469,45 @@ function handleRouteError(res, err, fallbackMessage) {
   res.status(500).json({ error: fallbackMessage });
 }
 async function startServer() {
-  const store = createTournamentStore();
-  await store.init();
+  const fileStore = createFileStore();
+  await fileStore.init();
+  let activeStore = fileStore;
+  let pgFallbackReason = null;
+  const databaseUrl = (process.env.DATABASE_URL || "").trim();
+  const initPromise = (async () => {
+    if (!databaseUrl) return;
+    try {
+      const pgStore = createPostgresStore(databaseUrl);
+      await pgStore.init();
+      activeStore = pgStore;
+      pgFallbackReason = null;
+      console.log("Connected to PostgreSQL storage (Neon).");
+    } catch (err) {
+      pgFallbackReason = err instanceof Error ? err.message : "Database connection failed.";
+      console.warn(
+        "PostgreSQL unavailable at startup; using local file storage instead:",
+        pgFallbackReason
+      );
+    }
+  })();
+  const ensureReady = async () => {
+    await initPromise;
+    return activeStore;
+  };
   const app = express();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "512kb" }));
   app.get("/api/health", (_req, res) => {
-    res.json({ ok: true, storage: store.mode, timestamp: (/* @__PURE__ */ new Date()).toISOString() });
+    res.json({
+      ok: true,
+      storage: activeStore.mode,
+      ...pgFallbackReason ? { storageNotice: "Fallback to local file storage active." } : {},
+      timestamp: (/* @__PURE__ */ new Date()).toISOString()
+    });
   });
   app.get("/api/tournament", async (_req, res) => {
     try {
+      const store = await ensureReady();
       res.json(await store.read());
     } catch (err) {
       handleRouteError(res, err, "Unable to load tournament data.");
@@ -492,6 +515,7 @@ async function startServer() {
   });
   app.put("/api/tournament", async (req, res) => {
     try {
+      const store = await ensureReady();
       res.json(await store.replace(req.body));
     } catch (err) {
       handleRouteError(res, err, "Unable to save tournament data.");
@@ -505,6 +529,7 @@ async function startServer() {
       return;
     }
     try {
+      const store = await ensureReady();
       res.json(await store.recordMatchResult(matchId, winnerId));
     } catch (err) {
       handleRouteError(res, err, "Unable to save match result.");
@@ -512,6 +537,7 @@ async function startServer() {
   });
   app.post("/api/tournament/reset", async (_req, res) => {
     try {
+      const store = await ensureReady();
       res.json(await store.reset());
     } catch (err) {
       handleRouteError(res, err, "Unable to reset tournament.");
@@ -536,11 +562,15 @@ async function startServer() {
     });
   }
   const server = app.listen(PORT, "0.0.0.0", () => {
-    console.log(`CourtGrid server running on http://0.0.0.0:${PORT} (storage: ${store.mode})`);
+    console.log(`CourtGrid server running on http://0.0.0.0:${PORT} (storage: ${activeStore.mode})`);
+  });
+  server.on("error", (err) => {
+    console.error(`Server failed to bind port ${PORT}:`, err.message);
+    process.exit(1);
   });
   const shutdown = async () => {
     server.close();
-    await store.close();
+    await activeStore.close();
     process.exit(0);
   };
   process.on("SIGTERM", () => void shutdown());

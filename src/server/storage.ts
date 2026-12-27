@@ -53,7 +53,7 @@ function buildPgPoolConfig(connectionString: string): PoolConfig {
   };
 }
 
-function createPostgresStore(connectionString: string): TournamentStore {
+export function createPostgresStore(connectionString: string): TournamentStore {
   const pool = new Pool(buildPgPoolConfig(connectionString));
 
   const readCurrentTx = async (query: (sql: string, params?: unknown[]) => Promise<{ rows: Array<{ data: unknown }> }>) => {
@@ -214,7 +214,7 @@ function createPostgresStore(connectionString: string): TournamentStore {
   };
 }
 
-function createFileStore(): TournamentStore {
+export function createFileStore(): TournamentStore {
   const baseDataDir = path.resolve(process.env.DATA_DIR || path.join(process.cwd(), 'data'));
   const storeFilename = 'tournament.json';
   const storePath = path.resolve(baseDataDir, storeFilename);
