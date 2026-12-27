@@ -55,57 +55,45 @@ export function PlayersView({
     tournament.partnerDrafts,
   );
   const draftDirtyRef = useRef(false);
-  const saveTimerRef = useRef<number | null>(null);
   const latestDraftsRef = useRef<string[]>(tournament.partnerDrafts);
+  const lastSavedDraftsRef = useRef<string[]>(tournament.partnerDrafts);
   const onUpdatePartnerDraftsRef = useRef(onUpdatePartnerDrafts);
 
   useEffect(() => {
     onUpdatePartnerDraftsRef.current = onUpdatePartnerDrafts;
   }, [onUpdatePartnerDrafts]);
 
-  const flushDrafts = () => {
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
+  const handlePartnerBlur = (index: number) => {
+    const value = latestDraftsRef.current[index] ?? '';
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return;
     }
-    if (draftDirtyRef.current) {
-      draftDirtyRef.current = false;
-      onUpdatePartnerDraftsRef.current(latestDraftsRef.current);
+    if (lastSavedDraftsRef.current[index] === value) {
+      return;
     }
+    const snapshot = [...latestDraftsRef.current];
+    lastSavedDraftsRef.current = snapshot;
+    draftDirtyRef.current = false;
+    onUpdatePartnerDraftsRef.current(snapshot);
   };
 
   // Sync local partner inputs only when not actively editing (initial load, finalize, reset)
   useEffect(() => {
     if (!tournament.captainsFinalized) {
-      if (saveTimerRef.current !== null) {
-        window.clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
       draftDirtyRef.current = false;
       latestDraftsRef.current = [];
+      lastSavedDraftsRef.current = [];
       setLocalPartnerDrafts([]);
       return;
     }
 
     if (!draftDirtyRef.current || tournament.partnerDrafts.length !== latestDraftsRef.current.length) {
       latestDraftsRef.current = tournament.partnerDrafts;
+      lastSavedDraftsRef.current = tournament.partnerDrafts;
       setLocalPartnerDrafts(tournament.partnerDrafts);
     }
   }, [tournament.captainsFinalized, tournament.partnerDrafts]);
-
-  // Flush any pending keystrokes if user switches tabs or unmounts PlayersView
-  useEffect(() => {
-    return () => {
-      if (saveTimerRef.current !== null) {
-        window.clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
-      if (draftDirtyRef.current) {
-        draftDirtyRef.current = false;
-        onUpdatePartnerDraftsRef.current(latestDraftsRef.current);
-      }
-    };
-  }, []);
 
   const handlePartnerChange = (index: number, value: string) => {
     const nextDrafts = [...latestDraftsRef.current];
@@ -114,17 +102,6 @@ export function PlayersView({
     draftDirtyRef.current = true;
     setLocalPartnerDrafts(nextDrafts);
     if (formError) setFormError(null);
-
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current);
-    }
-    saveTimerRef.current = window.setTimeout(() => {
-      saveTimerRef.current = null;
-      if (draftDirtyRef.current) {
-        draftDirtyRef.current = false;
-        onUpdatePartnerDraftsRef.current(latestDraftsRef.current);
-      }
-    }, 350);
   };
 
   const locked = tournament.scheduleGenerated;
@@ -164,13 +141,11 @@ export function PlayersView({
       setFormError('Fill in all partner names before shuffling.');
       return;
     }
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
+    const snapshot = [...latestDraftsRef.current];
+    lastSavedDraftsRef.current = snapshot;
     draftDirtyRef.current = false;
     setFormError(null);
-    onShufflePartners(latestDraftsRef.current);
+    onShufflePartners(snapshot);
   };
 
   const handleGenerateClick = () => {
@@ -383,7 +358,7 @@ export function PlayersView({
                       type="text"
                       value={value}
                       onChange={(e) => handlePartnerChange(idx, e.target.value)}
-                      onBlur={flushDrafts}
+                      onBlur={() => handlePartnerBlur(idx)}
                       maxLength={MAX_NAME_LENGTH}
                       disabled={locked}
                       placeholder={`Partner name ${idx + 1}`}
